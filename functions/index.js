@@ -48,6 +48,11 @@ const shortcuts = require('./shortcuts');
 exports.createShortcutKey = shortcuts.createShortcutKey;
 exports.siriAdd = shortcuts.siriAdd;
 
+// Claude connector: read-only MCP access to the Investing tab (see claudeMcp.js)
+const claudeMcp = require('./claudeMcp');
+exports.createMcpKey = claudeMcp.createMcpKey;
+exports.claudeMcp = claudeMcp.claudeMcp;
+
 // ── Budget: read a receipt photo into categorized items ─────────────────────
 
 exports.scanReceipt = onCall({ timeoutSeconds: 180, memory: '512MiB' }, request => receipts.scanReceipt(getFirestore(), request));

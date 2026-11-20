@@ -11,6 +11,7 @@ import { RESET_CATEGORIES, resetData } from '../utils/resetData';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { FULL_PAGE } from '../utils/pageStyle';
 import SiriSetup from './SiriSetup';
+import ClaudeConnect from './ClaudeConnect';
 
 
 export default function SettingsModal({ user, onChangePassword, onSignOut, onClose, routines, tasks, shoppingLists, features, onUnlockFeature, tabOrder, setTabOrder, showWork, notes, personalLists, dailyReview, onSaveDailyReview, userId }) {
@@ -198,6 +199,10 @@ export default function SettingsModal({ user, onChangePassword, onSignOut, onClo
 
         <Group>
           <SiriSetup userId={userId} />
+        </Group>
+
+        <Group>
+          <ClaudeConnect userId={userId} />
         </Group>
 
         <Group>
