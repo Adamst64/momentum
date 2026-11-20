@@ -241,12 +241,15 @@ async function handle(db, uid, msg) {
 exports.claudeMcp = onRequest({ timeoutSeconds: 120 }, async (req, res) => {
   // The key: in the URL (…/claudeMcp/<key>), or sent as a request header
   // (Authorization: Bearer <key>, or X-Api-Key) so the URL itself holds no secret
-  const auth = String(req.get?.('authorization') || '').replace(/^Bearer\s+/i, '').trim();
-  const key = String(req.path || '').split('/').filter(Boolean)[0] || auth || String(req.get?.('x-api-key') || '') || String(req.query.key || '');
+  // Forgiving about how it's pasted: "Bearer key", "Bearer: key", just the key, spaces
+  const clean = v => String(v || '').replace(/^\s*Bearer\s*:?\s*/i, '').replace(/^\/+|\/+$/g, '').replace(/\s+/g, '');
+  const fromPath = String(req.path || '').split('/').filter(Boolean).find(seg => !seg.startsWith('.')) || '';
+  const key = clean(fromPath) || clean(req.get?.('authorization')) || clean(req.get?.('x-api-key')) || clean(req.query.key);
   if (req.method !== 'POST') return res.status(405).set('Allow', 'POST').send('Momentum MCP: POST JSON-RPC here.');
   if (!key) return res.status(401).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Missing key. Make the Claude link in Momentum settings.' } });
   const db = getFirestore();
   const found = await db.collection('mcpKeys').doc(key).get();
+  if (!found.exists) console.warn(`claudeMcp: unknown key ${key.slice(0, 4)}… (${key.length} chars, from ${fromPath ? 'URL' : 'header'})`);
   if (!found.exists) return res.status(401).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'This Claude link is no longer valid. Make a new one in Momentum settings.' } });
   const uid = found.data().uid;
   const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body); } catch { return null; } })() : req.body;
