@@ -1,6 +1,7 @@
 // Claude connector: a small read-only MCP server (Streamable HTTP, JSON replies) so
 // Claude can look up what's in your Investing tab whenever you ask it about investing.
-//   POST …/claudeMcp/<key>   (add that URL as a custom connector in Claude)
+//   POST …/claudeMcp/<key>   (add that URL as a custom connector in Claude), or
+//   POST …/claudeMcp with the key in an Authorization: Bearer <key> header
 // Keys live in mcpKeys/{key} = { uid } (server only); users/{uid}.mcpKey remembers the
 // current one so a new key replaces it. The numbers come from the app's own math
 // (src/utils/investing.js, bundled into lib/ when deploying), so Claude sees exactly
@@ -238,7 +239,10 @@ async function handle(db, uid, msg) {
 }
 
 exports.claudeMcp = onRequest({ timeoutSeconds: 120 }, async (req, res) => {
-  const key = String(req.path || '').split('/').filter(Boolean)[0] || String(req.query.key || '');
+  // The key: in the URL (…/claudeMcp/<key>), or sent as a request header
+  // (Authorization: Bearer <key>, or X-Api-Key) so the URL itself holds no secret
+  const auth = String(req.get?.('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  const key = String(req.path || '').split('/').filter(Boolean)[0] || auth || String(req.get?.('x-api-key') || '') || String(req.query.key || '');
   if (req.method !== 'POST') return res.status(405).set('Allow', 'POST').send('Momentum MCP: POST JSON-RPC here.');
   if (!key) return res.status(401).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Missing key. Make the Claude link in Momentum settings.' } });
   const db = getFirestore();
