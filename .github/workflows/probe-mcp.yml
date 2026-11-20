@@ -1,0 +1,20 @@
+# Temporary: checks the Claude connector endpoint answers from the internet (removed after)
+name: Probe Claude connector
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe-mcp.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          U=https://us-central1-momentum-4acf1.cloudfunctions.net/claudeMcp
+          echo "== POST initialize, bad key in header"
+          curl -sS -i -X POST "$U" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -H 'authorization: Bearer nokey' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}' | head -30
+          echo; echo "== GET"
+          curl -sS -i "$U" | head -15
+          echo; echo "== GET well-known"
+          curl -sS -i "$U/.well-known/oauth-protected-resource" | head -15
+          curl -sS -i "https://us-central1-momentum-4acf1.cloudfunctions.net/.well-known/oauth-protected-resource" | head -10
