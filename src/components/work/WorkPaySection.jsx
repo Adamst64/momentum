@@ -281,6 +281,13 @@ export default function WorkPaySection({ days, weeks, crews, onSetPayment, onSet
   const tripsOpen   = yearTrips.filter(t => !t.status).length;
   const tripPayYear = tripsPaid.reduce((a, t) => a + t.amount, 0);
   const yearTotal = Object.values(yearData).reduce((s, v) => s + v, 0) + tripPayYear;
+  // Trips belong to the crew they were for: their pay and count show on that crew's row
+  const tripPayByCrew = {}, tripsByCrew = {};
+  yearTrips.forEach(t => {
+    const cid = t.crewId || '__none__';
+    tripsByCrew[cid] = (tripsByCrew[cid] || 0) + 1;
+    if (t.status === 'paid') tripPayByCrew[cid] = (tripPayByCrew[cid] || 0) + t.amount;
+  });
 
   // Days worked per crew for the selected year
   const yearDaysMap = {};
@@ -291,7 +298,7 @@ export default function WorkPaySection({ days, weeks, crews, onSetPayment, onSet
   const uniqueDays = crewMap => new Set(Object.values(crewMap).flatMap(st => st.days.map(d => d.id))).size;
 
   // All crews that have days or earnings in selected year, sorted by days desc
-  const allYearCrewIds = [...new Set([...Object.keys(yearDaysMap), ...Object.keys(yearData)])]
+  const allYearCrewIds = [...new Set([...Object.keys(yearDaysMap), ...Object.keys(yearData), ...Object.keys(tripsByCrew)])]
     .sort((a, b) => (yearDaysMap[b] || 0) - (yearDaysMap[a] || 0));
 
   // Avg days/week for the year (exclude current week)
@@ -379,8 +386,9 @@ export default function WorkPaySection({ days, weeks, crews, onSetPayment, onSet
           ) : (
             allYearCrewIds.map(crewId => {
               const crew   = crews.find(c => c.id === crewId);
-              const amount = yearData[crewId] || 0;
+              const amount = (yearData[crewId] || 0) + (tripPayByCrew[crewId] || 0);
               const dc     = yearDaysMap[crewId] || 0;
+              const trips  = tripsByCrew[crewId] || 0;
               return (
                 <div key={crewId} style={{ padding: '10px 16px', borderBottom: `1px solid ${T.cardBorder}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -388,22 +396,15 @@ export default function WorkPaySection({ days, weeks, crews, onSetPayment, onSet
                     <span style={{ fontSize: 14, color: T.text }}>{crew?.name || 'No crew'}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <span style={{ fontSize: 12, color: T.muted }}>{dc} day{dc !== 1 ? 's' : ''}</span>
+                    <span style={{ fontSize: 12, color: T.muted }}>
+                      {dc} day{dc !== 1 ? 's' : ''}
+                      {trips > 0 && <span style={{ color: TRIP_COLOR }}> · {trips} trip{trips !== 1 ? 's' : ''}</span>}
+                    </span>
                     <span style={{ fontSize: 15, fontWeight: 700, color: amount > 0 ? T.khaki : T.muted, minWidth: 40, textAlign: 'right' }}>{fmt(amount)}</span>
                   </div>
                 </div>
               );
             })
-          )}
-
-          {tripPayYear > 0 && (
-            <div style={{ padding: '10px 16px', borderBottom: `1px solid ${T.cardBorder}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 14, color: TRIP_COLOR }}>Trip-only pay</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span style={{ fontSize: 12, color: T.muted }}>{tripsPaid.length} trip{tripsPaid.length !== 1 ? 's' : ''}</span>
-                <span style={{ fontSize: 15, fontWeight: 700, color: T.khaki, minWidth: 40, textAlign: 'right' }}>{fmt(tripPayYear)}</span>
-              </div>
-            </div>
           )}
 
           {/* Total row */}
