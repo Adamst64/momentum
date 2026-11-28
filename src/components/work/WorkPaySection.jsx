@@ -19,8 +19,9 @@ function StatBox({ value, label, color, strong }) {
   );
 }
 
-// Every week works the same: the amount shows with a pencil to edit it, and
-// Paid can be undone (with a confirm) if it was marked by mistake
+// Every week works the same: "Mark Paid" opens the amount field and saves both at
+// once; once paid, the amount shows with a pencil to fix it, and Paid can be
+// undone (with a confirm) if it was marked by mistake
 // A payment covers the days it was marked for; a day added later makes the week
 // "partially paid" until "Pay rest" adds that day's amount.
 function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment }) {
@@ -29,6 +30,7 @@ function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment })
   const crew = crews.find(c => c.id === crewId);
   const [localAmt, setLocalAmt]       = useState('');
   const [editing, setEditing]         = useState(false);
+  const [marking, setMarking]         = useState(false); // "Mark Paid" amount field open
   const [extraAmt, setExtraAmt]       = useState('');
   const [payingRest, setPayingRest]   = useState(false);
   const [confirmUnpay, setConfirmUnpay] = useState(false);
@@ -37,6 +39,12 @@ function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment })
   const saveAmount = () => {
     onSetPayment(mondayId, crewId, paid, parseFloat(localAmt) || 0);
     setEditing(false);
+  };
+  // "Mark Paid" opens the amount field right here; Save marks it paid with that amount
+  const startMarking = () => { setLocalAmt(savedAmount > 0 ? String(savedAmount) : ''); setEditing(false); setMarking(true); };
+  const saveMarkPaid = () => {
+    onSetPayment(mondayId, crewId, true, parseFloat(localAmt) || 0, dayIds);
+    setMarking(false);
   };
   const setPaid = (newPaid) => {
     const amount = editing ? parseFloat(localAmt) || 0 : savedAmount;
@@ -74,7 +82,7 @@ function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment })
           >Partially paid</button>
         ) : (
           <button
-            onClick={() => (paid ? setConfirmUnpay(true) : setPaid(true))}
+            onClick={() => (paid ? setConfirmUnpay(true) : marking ? setMarking(false) : startMarking())}
             aria-label={paid ? 'Paid. Tap to mark as unpaid' : 'Mark paid'}
             style={{
               padding: '6px 13px', borderRadius: 10, fontSize: 13, fontWeight: 600, flexShrink: 0,
@@ -85,6 +93,26 @@ function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment })
           >{paid ? 'Paid ✓' : 'Mark Paid'}</button>
         )}
       </div>
+
+      {marking && !paid && (
+        <div style={{ background: T.green + '10', border: `1px solid ${T.green}33`, borderRadius: 10, padding: '10px 12px', marginBottom: 10 }}>
+          <div style={{ fontSize: 13, color: T.text, marginBottom: 8 }}>How much were you paid for this week?</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 14, color: T.muted }}>$</span>
+            <input
+              autoFocus value={localAmt} inputMode="decimal" placeholder="Amount…"
+              aria-label="Amount paid"
+              onChange={e => setLocalAmt(e.target.value.replace(/[^0-9.]/g, ''))}
+              onKeyDown={e => { if (e.key === 'Enter') saveMarkPaid(); if (e.key === 'Escape') setMarking(false); }}
+              style={{ flex: 1, minWidth: 0, background: T.bg, border: `1px solid ${T.cardBorder}`, borderRadius: 8, padding: '9px 12px', color: T.text, fontSize: 15, outline: 'none' }}
+            />
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button onClick={() => setMarking(false)} style={{ flex: 1, padding: '10px 0', borderRadius: 10, background: T.subtle, color: T.muted, fontSize: 14, fontWeight: 600 }}>Cancel</button>
+            <button onClick={saveMarkPaid} style={{ flex: 2, padding: '10px 0', borderRadius: 10, background: T.olive, color: '#fff', fontSize: 14, fontWeight: 700 }}>Save as paid</button>
+          </div>
+        </div>
+      )}
 
       {status === 'partial' && (
         <div style={{ background: T.khaki + '14', border: `1px solid ${T.khaki}33`, borderRadius: 10, padding: '10px 12px', marginBottom: 10 }}>
@@ -173,7 +201,7 @@ function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment })
             style={{ padding: '8px 14px', borderRadius: 8, background: T.olive, color: '#fff', fontSize: 14, fontWeight: 700, flexShrink: 0 }}
           >✓</button>
         </div>
-      ) : (
+      ) : !marking && (paid || savedAmount > 0) && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: 16, fontWeight: 700, color: savedAmount > 0 ? T.khaki : T.muted }}>
             {savedAmount > 0 ? `$${savedAmount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}` : '—'}
