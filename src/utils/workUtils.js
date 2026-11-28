@@ -21,6 +21,26 @@ export function parsePayEntry(val) {
   return { paid: false, amount: 0 };
 }
 
+// Which of a crew's days in a week its payment covers. Marking paid saves those
+// days (paidDays); a day added later stays unpaid until it's paid too. Older
+// entries without paidDays cover the days up to the date they were marked paid
+// (all of them if that date isn't known).
+export function isDayPaid(val, dayId) {
+  if (!parsePayEntry(val).paid) return false;
+  if (Array.isArray(val?.paidDays)) return val.paidDays.includes(dayId);
+  if (val?.paidAt) return dayId <= dateStr(new Date(val.paidAt));
+  return true;
+}
+
+// Pay state of one crew-week: 'paid' (every day covered), 'partial' (paid, but
+// some days added after it) or 'unpaid'
+export function crewWeekPay(val, dayIds) {
+  const { paid, amount } = parsePayEntry(val);
+  const unpaidDays = dayIds.filter(id => !isDayPaid(val, id));
+  const status = !paid ? 'unpaid' : unpaidDays.length ? 'partial' : 'paid';
+  return { paid, amount, unpaidDays, status };
+}
+
 function pad(n) { return String(n).padStart(2, '0'); }
 
 export function dateStr(date = new Date()) {

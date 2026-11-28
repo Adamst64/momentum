@@ -69,15 +69,16 @@ export function useWork(userId) {
     });
   }, [userId, days]);
 
-  const setWeekPayment = useCallback(async (mondayId, crewId, paid, amount) => {
+  // paidDays: the crew's day ids this payment covers (saved when marking paid);
+  // leave it out to keep the current ones, e.g. when only the amount changes
+  const setWeekPayment = useCallback(async (mondayId, crewId, paid, amount, paidDays) => {
     const prev = weeks.find(w => w.id === mondayId)?.[crewId];
     const wasPaid = parsePayEntry(prev).paid;
     const paidAt = paid ? (wasPaid && prev?.paidAt) || new Date().toISOString() : deleteField();
-    await setDoc(
-      doc(db, 'users', userId, 'workWeeks', mondayId),
-      { [crewId]: { paid, amount: Number(amount) || 0, paidAt } },
-      { merge: true },
-    );
+    const entry = { paid, amount: Number(amount) || 0, paidAt };
+    if (!paid) entry.paidDays = deleteField();
+    else if (paidDays) entry.paidDays = paidDays;
+    await setDoc(doc(db, 'users', userId, 'workWeeks', mondayId), { [crewId]: entry }, { merge: true });
   }, [userId, weeks]);
 
   const addCrew = useCallback(async (name, color) => {

@@ -125,6 +125,11 @@ function localNow(tz) {
   };
 }
 
+// YYYY-MM-DD of a moment in a timezone
+function localDate(tz, date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+
 // True once "HH:MM" has passed today, but not more than an hour ago
 function isDue(time, minutesNow) {
   const [h, m] = time.split(':').map(Number);
@@ -207,24 +212,31 @@ async function maybeSendWorkTexts(db, messaging, userDoc, tokens) {
     .get();
   // Trip-only days (nothing installed) aren't work; they need the text until
   // their pay is settled (paid or not paid)
-  const worked = new Set(), openTrips = new Set();
+  const worked = new Map(), openTrips = new Set(); // crewId → day ids worked
+  const addDay = (crewId, id) => { if (textCrews.has(crewId)) worked.set(crewId, [...(worked.get(crewId) || []), id]); };
   daysSnap.docs.forEach(d => {
     const day = d.data();
     if (day.isOff) return;
     if (day.isTrip) {
       if (textCrews.has(day.crewId) && !day.tripPay?.status) openTrips.add(day.crewId);
-    } else if (textCrews.has(day.crewId)) worked.add(day.crewId);
-    if (textCrews.has(day.second?.crewId)) worked.add(day.second.crewId);
+    } else addDay(day.crewId, d.id);
+    if (day.second?.crewId) addDay(day.second.crewId, d.id);
   });
 
-  // Crews already marked paid for that week don't need the text anymore
+  // Crews paid for every day they worked that week don't need the text anymore.
+  // A payment covers its paidDays; older ones cover days up to when they were paid.
   const weekSnap = await userDoc.ref.collection('workWeeks').doc(prevMon).get();
   const week = weekSnap.exists ? weekSnap.data() : {};
-  for (const crewId of [...worked]) {
-    const pay = week[crewId];
-    if (pay === true || pay?.paid === true) worked.delete(crewId);
+  const dayPaid = (pay, id) => {
+    if (!(pay === true || pay?.paid === true)) return false;
+    if (Array.isArray(pay?.paidDays)) return pay.paidDays.includes(id);
+    if (pay?.paidAt) return id <= localDate(pref.timezone || 'America/New_York', new Date(pay.paidAt));
+    return true;
+  };
+  for (const [crewId, ids] of [...worked]) {
+    if (ids.every(id => dayPaid(week[crewId], id))) worked.delete(crewId);
   }
-  openTrips.forEach(c => worked.add(c));
+  openTrips.forEach(c => { if (!worked.has(c)) worked.set(c, []); });
 
   await userDoc.ref.update({ 'preferences.workTexts.lastSentDate': now.today });
   if (!worked.size) return;

@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { T } from '../../theme';
 import { useSwipe, animateSlide } from '../../hooks/useSwipe';
-import { getMondayId, parsePayEntry, dayEntries, TRIP_COLOR } from '../../utils/workUtils';
+import { getMondayId, isDayPaid, dayEntries, TRIP_COLOR } from '../../utils/workUtils';
 
 const MONTH_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAY_LABELS = ['Mo','Tu','We','Th','Fr','Sa','Su'];
@@ -84,8 +84,9 @@ export default function WorkCalendar({ days, weeks, crews, onSelectDay }) {
           if (isWorkDay) {
             const mondayId = getMondayId(ds);
             const weekDoc  = weeksMap[mondayId] || {};
-            // Split day: paid only once every crew that day is paid
-            isPaid = dayEntries(entry).every(e => !e.crewId || parsePayEntry(weekDoc[e.crewId]).paid);
+            // Split day: paid only once every crew that day is paid for this day
+            // (a day added after the week was paid stays red until it's paid too)
+            isPaid = dayEntries(entry).every(e => !e.crewId || isDayPaid(weekDoc[e.crewId], ds));
           }
 
           const bg = isOff

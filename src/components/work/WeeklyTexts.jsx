@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { T } from '../../theme';
-import { formatWeekRange, parsePayEntry } from '../../utils/workUtils';
+import { formatWeekRange, crewWeekPay } from '../../utils/workUtils';
 import { previousMondayId, crewWeekEntries, crewWeekTrips, buildWeekText, smsHref } from '../../utils/workText';
 
 // Summaries for finished weeks, for each crew that has a text number. A week shows
@@ -18,7 +18,7 @@ export default function WeeklyTexts({ days, crews, members, weeks, today, onText
   const rows = [lastWeek, weekBefore].flatMap(mondayId => crews
     .filter(c => c.phone)
     .map(c => ({ crew: c, mondayId, entries: crewWeekEntries(days, c.id, mondayId), trips: crewWeekTrips(days, c.id, mondayId) }))
-    .filter(r => (r.entries.length > 0 && !parsePayEntry(weekDoc(r.mondayId)[r.crew.id]).paid)
+    .filter(r => (r.entries.length > 0 && crewWeekPay(weekDoc(r.mondayId)[r.crew.id], r.entries.map(e => e.id)).status !== 'paid')
               || r.trips.some(t => !t.status)));
   if (!rows.length) return null;
 

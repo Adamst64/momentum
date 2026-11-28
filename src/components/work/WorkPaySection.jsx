@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { T } from '../../theme';
-import { getMondayId, formatWeekRange, parsePayEntry, dayEntries, tripOf, formatHours, TRIP_COLOR } from '../../utils/workUtils';
+import { getMondayId, formatWeekRange, parsePayEntry, crewWeekPay, dayEntries, tripOf, formatHours, TRIP_COLOR } from '../../utils/workUtils';
 import { ConfirmSheet } from '../routines/CommitmentSheets';
 
 const NO_LEAD = '#E8875A'; // orange tag for days worked without being crew leader
@@ -21,23 +21,34 @@ function StatBox({ value, label, color, strong }) {
 
 // Every week works the same: the amount shows with a pencil to edit it, and
 // Paid can be undone (with a confirm) if it was marked by mistake
+// A payment covers the days it was marked for; a day added later makes the week
+// "partially paid" until "Pay rest" adds that day's amount.
 function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment }) {
-  const { paid, amount: savedAmount } = parsePayEntry(rawEntry);
+  const dayIds = stats.days.map(d => d.id);
+  const { paid, amount: savedAmount, unpaidDays, status } = crewWeekPay(rawEntry, dayIds);
   const crew = crews.find(c => c.id === crewId);
   const [localAmt, setLocalAmt]       = useState('');
   const [editing, setEditing]         = useState(false);
+  const [extraAmt, setExtraAmt]       = useState('');
+  const [payingRest, setPayingRest]   = useState(false);
   const [confirmUnpay, setConfirmUnpay] = useState(false);
 
-  const startEdit = () => { setLocalAmt(savedAmount > 0 ? String(savedAmount) : ''); setEditing(true); };
+  const startEdit = () => { setLocalAmt(savedAmount > 0 ? String(savedAmount) : ''); setPayingRest(false); setEditing(true); };
   const saveAmount = () => {
     onSetPayment(mondayId, crewId, paid, parseFloat(localAmt) || 0);
     setEditing(false);
   };
   const setPaid = (newPaid) => {
     const amount = editing ? parseFloat(localAmt) || 0 : savedAmount;
-    onSetPayment(mondayId, crewId, newPaid, amount);
+    onSetPayment(mondayId, crewId, newPaid, amount, newPaid ? dayIds : undefined);
     setEditing(false);
   };
+  // Money for the days added after the first payment: added on top of the total
+  const payRest = () => {
+    onSetPayment(mondayId, crewId, true, savedAmount + (parseFloat(extraAmt) || 0), dayIds);
+    setPayingRest(false);
+  };
+  const shortDate = id => new Date(id + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
 
   const dc = stats.days.length;
   const leadDays = stats.days.filter(d => d.isCrewLead).length;
@@ -52,17 +63,54 @@ function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment })
           {crew?.color && <div style={{ width: 8, height: 8, borderRadius: '50%', background: crew.color, flexShrink: 0 }} />}
           <span style={{ fontSize: 15, fontWeight: 700, color: T.text }}>{crew?.name || 'No crew'}</span>
         </div>
-        <button
-          onClick={() => (paid ? setConfirmUnpay(true) : setPaid(true))}
-          aria-label={paid ? 'Paid. Tap to mark as unpaid' : 'Mark paid'}
-          style={{
-            padding: '6px 13px', borderRadius: 10, fontSize: 13, fontWeight: 600, flexShrink: 0,
-            background: paid ? T.green + '22' : T.subtle,
-            color: paid ? T.green : T.muted,
-            border: `1px solid ${paid ? T.green + '44' : T.cardBorder}`,
-          }}
-        >{paid ? 'Paid ✓' : 'Mark Paid'}</button>
+        {status === 'partial' ? (
+          <button
+            onClick={() => setConfirmUnpay(true)}
+            aria-label="Partially paid. Tap to mark as unpaid"
+            style={{
+              padding: '6px 13px', borderRadius: 10, fontSize: 13, fontWeight: 600, flexShrink: 0,
+              background: T.khaki + '22', color: T.khaki, border: `1px solid ${T.khaki}44`,
+            }}
+          >Partially paid</button>
+        ) : (
+          <button
+            onClick={() => (paid ? setConfirmUnpay(true) : setPaid(true))}
+            aria-label={paid ? 'Paid. Tap to mark as unpaid' : 'Mark paid'}
+            style={{
+              padding: '6px 13px', borderRadius: 10, fontSize: 13, fontWeight: 600, flexShrink: 0,
+              background: paid ? T.green + '22' : T.subtle,
+              color: paid ? T.green : T.muted,
+              border: `1px solid ${paid ? T.green + '44' : T.cardBorder}`,
+            }}
+          >{paid ? 'Paid ✓' : 'Mark Paid'}</button>
+        )}
       </div>
+
+      {status === 'partial' && (
+        <div style={{ background: T.khaki + '14', border: `1px solid ${T.khaki}33`, borderRadius: 10, padding: '10px 12px', marginBottom: 10 }}>
+          <div style={{ fontSize: 13, color: T.text }}>
+            Not paid yet: <b>{unpaidDays.map(shortDate).join(', ')}</b>
+          </div>
+          {payingRest ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+              <span style={{ fontSize: 14, color: T.muted }}>+ $</span>
+              <input
+                autoFocus value={extraAmt} inputMode="decimal" placeholder={`For ${unpaidDays.length === 1 ? 'that day' : 'those days'}…`}
+                onChange={e => setExtraAmt(e.target.value.replace(/[^0-9.]/g, ''))}
+                onKeyDown={e => { if (e.key === 'Enter') payRest(); if (e.key === 'Escape') setPayingRest(false); }}
+                style={{ flex: 1, minWidth: 0, background: T.bg, border: `1px solid ${T.cardBorder}`, borderRadius: 8, padding: '8px 12px', color: T.text, fontSize: 15, outline: 'none' }}
+              />
+              <button onClick={() => setPayingRest(false)} aria-label="Cancel" style={{ padding: '8px 12px', borderRadius: 8, background: T.subtle, color: T.muted, fontSize: 14, fontWeight: 700 }}>✕</button>
+              <button onClick={payRest} aria-label="Save payment for the rest" style={{ padding: '8px 14px', borderRadius: 8, background: T.olive, color: '#fff', fontSize: 14, fontWeight: 700 }}>✓</button>
+            </div>
+          ) : (
+            <button
+              onClick={() => { setExtraAmt(''); setEditing(false); setPayingRest(true); }}
+              style={{ marginTop: 8, padding: '7px 12px', borderRadius: 10, fontSize: 13, fontWeight: 600, background: T.green + '22', color: T.green, border: `1px solid ${T.green}44` }}
+            >Pay rest…</button>
+          )}
+        </div>
+      )}
 
       {/* Totals for the week */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4, marginBottom: 10 }}>
@@ -77,6 +125,7 @@ function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment })
       <div style={{ background: T.bg, border: `1px solid ${T.cardBorder}`, borderRadius: 10, marginBottom: 10 }}>
         {sortedDays.map((d, i) => {
           const c = d.isCrewLead ? T.green : NO_LEAD;
+          const dayUnpaid = status === 'partial' && unpaidDays.includes(d.id);
           return (
             <div key={d.id} style={{ padding: '8px 10px', borderTop: i ? `1px solid ${T.cardBorder}` : 'none' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -86,6 +135,7 @@ function WeekCrewRow({ mondayId, crewId, stats, rawEntry, crews, onSetPayment })
                 <span style={{ fontSize: 10, fontWeight: 700, color: c, background: c + '22', border: `1px solid ${c}44`, borderRadius: 6, padding: '1px 6px', flexShrink: 0 }}>
                   {d.isCrewLead ? 'LEADER' : 'NO LEADER'}
                 </span>
+                {dayUnpaid && <span style={{ fontSize: 10, fontWeight: 700, color: T.red, flexShrink: 0 }}>NOT PAID</span>}
                 <span style={{ flex: 1, textAlign: 'right', fontSize: 12, color: T.muted, whiteSpace: 'nowrap' }}>
                   {d.windows || 0} win · {d.doors || 0} door{d.doors === 1 ? '' : 's'}
                 </span>
@@ -311,7 +361,7 @@ export default function WorkPaySection({ days, weeks, crews, onSetPayment, onSet
   // Avg $/week — only weeks where every crew entry is paid (exclude current week)
   const fullyPaidWeeks = yearCompletedWeeks.filter(([wk, crewMap]) => {
     const wd = weeksMap[wk] || {};
-    return Object.keys(crewMap).every(cid => parsePayEntry(wd[cid]).paid);
+    return Object.keys(crewMap).every(cid => crewWeekPay(wd[cid], crewMap[cid].days.map(d => d.id)).status === 'paid');
   });
   const avgAmtPerWeek = fullyPaidWeeks.length > 0
     ? fullyPaidWeeks.reduce((s, [wk]) => {
@@ -479,13 +529,15 @@ export default function WorkPaySection({ days, weeks, crews, onSetPayment, onSet
             const crewIds = Object.keys(crewEntries);
             Object.values(crewEntries).forEach(st => { totalW += st.windows; totalD += st.doors; });
             totalDays = uniqueDays(crewEntries);
+            let anyPaid = false;
             crewIds.forEach(cid => {
-              const { paid, amount } = parsePayEntry(weekDoc[cid]);
-              if (paid) { paidCount++; paidAmt += amount; }
+              const pay = crewWeekPay(weekDoc[cid], crewEntries[cid].days.map(d => d.id));
+              if (pay.status === 'paid') paidCount++;
+              if (pay.paid) { anyPaid = true; paidAmt += pay.amount; }
             });
             paidAmt += tripPaidIn(mondayId);
             const status = !crewIds.length ? (tripsOpenWk ? 'unpaid' : 'paid')
-              : paidCount === crewIds.length ? 'paid' : paidCount > 0 ? 'partial' : 'unpaid';
+              : paidCount === crewIds.length ? 'paid' : anyPaid ? 'partial' : 'unpaid';
             const statusColor = status === 'paid' ? T.green : status === 'partial' ? T.khaki : '#C9625B'; // muted red
 
             return (
