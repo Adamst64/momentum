@@ -86,8 +86,12 @@ export function useInvesting(userId) {
     const batch = writeBatch(db);
     old.forEach(t => batch.delete(ref('invTransactions', t.id)));
     const linkId = list.length > 1 ? genId() : null;
+    // A trade already adjusted for a split keeps that record, so it isn't adjusted twice
+    // (its numbers in the form are the post-split ones; see applySplits in functions)
+    const carried = sym => old.find(o => o.symbol === sym && o.splitsApplied?.length)?.splitsApplied;
     list.forEach((tx, i) => batch.set(ref('invTransactions', genId()), {
       ...tx, ...(linkId ? { linkId } : {}), createdAt: new Date(t0 + i).toISOString(),
+      ...(tx.symbol && carried(tx.symbol) ? { splitsApplied: carried(tx.symbol) } : {}),
     }));
     await batch.commit();
   }, [txs, ref]);

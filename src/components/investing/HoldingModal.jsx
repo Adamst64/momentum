@@ -36,7 +36,9 @@ export function TxList({ txs, allTxs = txs, hide, onDelete, onEdit, accounts = [
     if (t.deposit && t.type === 'buy') return `Added ${money(t.quantity * t.price, hide)} to ${t.symbol}`;
     if (t.deposit && t.type === 'sell') return `Withdrew ${money(t.quantity * t.price, hide)} from ${t.symbol}`;
     if (t.type === 'buy' && t.fromCash === false) return `Added ${qtyFmt(t.quantity)} ${t.symbol} @ ${money(t.price, hide)}`;
-    if (t.type === 'buy' || t.type === 'sell') return `${t.type === 'buy' ? 'Bought' : 'Sold'} ${qtyFmt(t.quantity)} ${t.symbol} @ ${money(t.price, hide)}`;
+    // Trades from before a split are shown (and counted) in post-split shares
+    const split = t.splitsApplied?.length ? ` · split-adjusted (was ${qtyFmt(t.splitsApplied[0].quantity)} @ ${money(t.splitsApplied[0].price, hide)})` : '';
+    if (t.type === 'buy' || t.type === 'sell') return `${t.type === 'buy' ? 'Bought' : 'Sold'} ${qtyFmt(t.quantity)} ${t.symbol} @ ${money(t.price, hide)}${split}`;
     if (t.type === 'dividend') return `${t.symbol} dividend`;
     if (t.type === 'interest') return 'Interest';
     return t.note || (t.type === 'deposit' ? 'Money added' : 'Money withdrawn');

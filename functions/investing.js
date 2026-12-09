@@ -232,6 +232,9 @@ async function refreshPrices(db, request) {
       ...(q.provider === 'yahoo' ? { priceProvider: 'yahoo', ...(!existing.name && q.name ? { name: q.name } : {}) } : {}),
       ...(q.provider === 'yahoo' ? {} : await extendedFields(sym, et)) };
     if (sym === BENCHMARK && !existing.watch) update.benchmark = true;
+    // A sudden jump of 1.6× or more since the last price (in either direction) is
+    // likely a split: refresh its calendar on the next run, so applySplits adjusts trades
+    if (existing.price > 0 && Math.abs(Math.log(existing.price / q.price)) > Math.log(1.6)) update.autoEventsAt = null;
 
     if (sym !== BENCHMARK || existing.watch) {
       if (budget > symbols.length && (!existing.name || isStale(existing.profileCheckedAt, HOURS(24 * 7)))) {
@@ -1170,7 +1173,43 @@ async function refreshAutoEvents(ref, sym, key, db) {
   const autoEvents = await fetchAutoEvents(sym, key, db);
   const update = { autoEvents, autoEventsAt: new Date().toISOString(), autoEventsV: EVENTS_V };
   await ref.set(update, { merge: true });
+  try { await applySplits(ref, sym, autoEvents); } catch (e) { console.error(`Split adjustment for ${sym} failed:`, e.message); }
   return update;
+}
+
+// Share splits on what you own, like a broker does: buys and sells from before a
+// split are rewritten in post-split terms (3-for-1: 3× the shares at ⅓ the price;
+// same money), so holdings, average cost and gains don't show a fake −67% drop.
+// Only trades entered before the split happened: a trade typed in later may already
+// use post-split numbers (a broker's history shows them adjusted). Each trade keeps
+// splitsApplied: [{ date, ratio, quantity, price }] (its numbers before), so a split
+// is never applied twice.
+async function applySplits(assetRef, sym, autoEvents) {
+  const splits = (autoEvents || []).map(e => {
+    const m = /Stock split ([\d.]+)-for-([\d.]+)/i.exec(e.label || '');
+    return m ? { date: e.date, ratio: Number(m[1]) / Number(m[2]) } : null;
+  }).filter(x => x && x.ratio > 0 && Math.abs(x.ratio - 1) > 1e-6);
+  if (!splits.length) return;
+  const txCol = assetRef.parent.parent.collection('invTransactions');
+  const txs = (await txCol.where('symbol', '==', sym).get()).docs;
+  for (const doc of txs) {
+    const t = doc.data();
+    if (t.type !== 'buy' && t.type !== 'sell') continue;
+    const done = t.splitsApplied || [];
+    const entered = String(t.createdAt || '').slice(0, 10);
+    let { quantity, price } = t;
+    const applied = [];
+    for (const sp of splits.sort((a, b) => a.date.localeCompare(b.date))) {
+      if (!(t.date < sp.date) || !entered || entered >= sp.date || done.some(x => x.date === sp.date)) continue;
+      applied.push({ date: sp.date, ratio: sp.ratio, quantity, price });
+      quantity = Math.round(quantity * sp.ratio * 1e6) / 1e6;
+      price = Math.round((price / sp.ratio) * 1e6) / 1e6;
+    }
+    if (applied.length) {
+      await doc.ref.update({ quantity, price, splitsApplied: [...done, ...applied] });
+      console.log(`Split-adjusted ${sym} ${t.type} of ${t.date}: ${applied[0].quantity} @ ${applied[0].price} → ${quantity} @ ${price}`);
+    }
+  }
 }
 const eventsStale = a => isStale(a.autoEventsAt, HOURS(20)) || a.autoEventsV !== EVENTS_V;
 
