@@ -69,6 +69,25 @@ export function premarketMove(a, now = new Date()) {
   return base ? (price - base) / base : null;
 }
 
+// Share splits after a date, from the stock's calendar events ("Stock split 3-for-1",
+// see functions/investing.js fetchAutoEvents): what to divide an older price by so it
+// compares with today's. 1 when there were none.
+export function splitFactorSince(a, date) {
+  let f = 1;
+  for (const e of a?.autoEvents || []) {
+    const m = /Stock split ([\d.]+)-for-([\d.]+)/i.exec(e.label || '');
+    if (m && e.date > date && Number(m[1]) > 0 && Number(m[2]) > 0) f *= Number(m[1]) / Number(m[2]);
+  }
+  return f;
+}
+
+// The price when a stock was added to a watch list, adjusted for splits since then
+export function listAddedPrice(a, listId) {
+  const p0 = a?.listAddedPrice?.[listId];
+  if (!p0) return null;
+  return p0 / splitFactorSince(a, a.listAdded?.[listId] || '0000');
+}
+
 export function sortTx(txs) {
   return [...txs].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
 }

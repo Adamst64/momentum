@@ -4,7 +4,7 @@ import { useBackHandler } from '../../hooks/useBackHandler';
 import { T, gainColor } from './theme';
 import { toDateStr, formatShortDate, formatDateYear, addDays } from '../../utils/dateUtils';
 import { isMarketDay, priceDate, marketStatus } from '../../utils/marketCalendar';
-import { movedToday, dayContext, money, signedMoney, pct, qtyFmt, soldPositions, accountGroups, txEditInit, isLegacyCash, buildValueHistory, sortTx, periodReturn, monthlyFlows, benchmarkReturn, sectorBreakdown, PERIODS, BENCHMARK, extendedPrice, premarketMove, currentPrice } from '../../utils/investing';
+import { movedToday, dayContext, money, signedMoney, pct, qtyFmt, soldPositions, accountGroups, txEditInit, isLegacyCash, buildValueHistory, sortTx, periodReturn, monthlyFlows, benchmarkReturn, sectorBreakdown, PERIODS, BENCHMARK, extendedPrice, premarketMove, currentPrice, listAddedPrice } from '../../utils/investing';
 import TabBar, { SubBar, ICONS, scrollToTop, jumpTo } from '../TabBar';
 import { Card as BaseCard, SectionTitle, Chips, inputStyle, noSelect, ConfirmDialog } from './ui';
 import { ValueChart, Sparkline, SparkContext, AllocationDonut, AllocationLegend, allocationSlices, MonthlyFlows, Performers } from './Charts';
@@ -1266,7 +1266,7 @@ function WatchListPage({ hook, listId, items, hide, onBack, onOpen }) {
   const [newName, setNewName] = useState(list?.name || '');
 
   const since = a => {
-    const p0 = a.listAddedPrice?.[listId];
+    const p0 = listAddedPrice(a, listId); // adjusted for splits since
     return p0 && currentPrice(a) ? currentPrice(a) / p0 - 1 : null;
   };
   const sorted = [...rows].sort((a, b) => {

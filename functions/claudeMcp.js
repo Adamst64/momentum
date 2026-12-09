@@ -128,7 +128,7 @@ async function getWatchlists(db, uid, args) {
   const held = new Set(inv.computePortfolio(d.txs, d.assets).holdings.map(h => h.symbol));
   const row = (a, listId) => {
     const now = inv.currentPrice(a);
-    const p0 = listId ? a.listAddedPrice?.[listId] : null;
+    const p0 = listId ? inv.listAddedPrice(a, listId) : null; // adjusted for splits since
     const ext = inv.extendedPrice(a);
     return {
       symbol: a.id, name: a.name || null, price_now: r4(now),
@@ -158,6 +158,9 @@ function getStockDetails(d, args) {
     price_alerts: d.alerts.filter(x => x.symbol === sym).map(x => ({ direction: x.direction, target: x.target, enabled: x.enabled !== false, triggered_at: x.triggeredAt || null })),
     event_reminders: d.eventAlerts.filter(x => x.symbol === sym && x.date >= today).map(x => ({ date: x.date, label: x.label, kind: x.kind })),
     next_earnings: a.nextEarnings || null,
+    splits: (a.autoEvents || []).filter(e => /Stock split/i.test(e.label || '')).map(e => ({ date: e.date, split: e.label.replace(/^Stock split\s*/i, '') })),
+    added_to_lists: Object.entries(a.listAdded || {}).map(([id, date]) => ({ list: d.lists.find(l => l.id === id)?.name || null, date,
+      price_when_added_raw: a.listAddedPrice?.[id] ?? null, price_when_added_split_adjusted: r4(inv.listAddedPrice(a, id)) })),
     trades: inv.tradeDetails(d.txs, sym, inv.currentPrice(a)).map(t => ({
       date: t.date, type: t.type, shares: t.quantity, price: t.price, realized_gain: r2(t.realized ?? null), value_now: r2(t.valueNow ?? null),
     })),
