@@ -85,7 +85,7 @@ async function fetchQuotes(symbols, key) {
 // The extended price is stored apart from price/prevClose so day change,
 // returns and snapshots stay tied to the official close.
 
-// Latest pre/after-hours trade: { extPrice, extSession: 'pre'|'post', extTime },
+// Latest extended-hours trade: { extPrice, extSession: 'pre'|'post'|'overnight', extTime },
 // or null when the latest trade is from the regular session or there is none
 async function extendedQuote(symbol) {
   const res = await fetch(
@@ -99,7 +99,7 @@ async function extendedQuote(symbol) {
     if (!(closes[i] > 0)) continue;
     const when = new Date(ts[i] * 1000);
     const { minutes: m, today } = easternNow(when);
-    const session = m < 9 * 60 + 30 ? 'pre' : m >= closeMinutes(today) ? 'post' : null;
+    const session = sessionAt(m, today);
     if (!session) return null;
     // Extended-hours trades are thin and the very last one can be an odd lot far off
     // the market: take the middle of the last few trades in the 15 minutes before it
@@ -766,12 +766,21 @@ function easternNow(date = new Date()) {
 
 // Market day 9:30–16:00 ET (13:00 on early-close days)
 const isRegularSession = et => et.weekday && et.minutes >= 9 * 60 + 30 && et.minutes < closeMinutes(et.today);
+// Which session a trade at m minutes (ET) on `today` belongs to. Since Dec 6, 2026
+// US stocks also trade overnight (Nasdaq and NYSE Arca, 9 PM–4 AM ET, Sunday night
+// through Friday morning), so: overnight 8 PM–4 AM, pre-market 4:00–9:30, regular,
+// after hours from the close to 8 PM.
+const sessionAt = (m, today) => (m >= 20 * 60 || m < 4 * 60 ? 'overnight' : m < 9 * 60 + 30 ? 'pre' : m >= closeMinutes(today) ? 'post' : null);
+const nextDay = d => new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
 // Market day 4:00–20:00 ET: regular session plus pre-market and after hours
 const isTradingDay = et => et.weekday && et.minutes >= 4 * 60 && et.minutes <= 20 * 60;
+// Any extended session: a market day outside regular hours, or the evening before one
+// (the overnight session opens 9 PM the night before, e.g. Sunday for Monday)
+const inExtendedHours = et => !isRegularSession(et) && (et.weekday || (et.minutes >= 21 * 60 && isMarketDay(nextDay(et.today))));
 
-// Pre-market and after hours: refresh extended prices of auto-priced assets every 15 minutes
+// Pre-market, after hours and overnight: refresh extended prices of auto-priced assets every 15 minutes
 async function maybeRefreshExtended(userDoc, et) {
-  if (!isTradingDay(et) || isRegularSession(et)) return;
+  if (!inExtendedHours(et)) return;
   if (et.minutes % 15 >= 5) return;
   const assets = (await userDoc.ref.collection('invAssets').where('source', '==', 'finnhub').get()).docs.slice(0, 40);
   for (const a of assets) {
@@ -873,7 +882,7 @@ async function maybeCheckAlerts(db, userDoc, key, et, notify) {
     if (!hit) continue;
     // One-shot: disable before sending so it can't fire twice
     await a.ref.update({ enabled: false, triggeredAt: new Date().toISOString(), triggeredPrice: q.price });
-    const label = q.session === 'pre' ? ' (pre-market)' : q.session === 'post' ? ' (after hours)' : '';
+    const label = q.session === 'pre' ? ' (pre-market)' : q.session === 'post' ? ' (after hours)' : q.session === 'overnight' ? ' (overnight)' : '';
     await notify(`📈 ${symbol} ${direction === 'above' ? 'rose above' : 'fell below'} $${target}`,
       `Now $${q.price.toFixed(2)}${label}`, `?tab=investing&symbol=${encodeURIComponent(symbol)}`);
   }
@@ -1489,7 +1498,7 @@ async function priceHistory(db, request) {
       const time = when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
       const day = when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
       const { minutes: m } = easternNow(when);
-      const ext = m < 9 * 60 + 30 ? 'pre' : m >= closeMinutes(date) ? 'post' : null;
+      const ext = sessionAt(m, date);
       points.push({ date, t: ts[i], value, label: range === 'i1d' ? `${time} ET` : `${day}, ${time}`, ...(ext ? { ext } : {}) });
       continue;
     }

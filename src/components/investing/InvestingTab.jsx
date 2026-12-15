@@ -817,7 +817,7 @@ function HoldingRow({ h, first, share, inAccounts, assets, today, soonDate, late
             );
             // Pre-market: only that move (from yesterday's 4 PM close), in place of today's;
             // at 9:30 it becomes "today" from the same close, so the number carries on
-            if (dc.pre) return ext ? line(ext, 'pre-market', gainColor(ext.pct)) : null;
+            if (dc.pre) return ext ? line(ext, ext.label, gainColor(ext.pct)) : null;
             return (
               <>
                 {day && line(day, dc.word, gainColor(day.pct))}
@@ -1044,7 +1044,7 @@ function AccountCard({ g, hide, onOpen }) {
             return (
               <>
                 {Math.abs(g.dayChange) > 0.005 && <span style={{ display: 'block', fontSize: 11, color: gainColor(g.dayChange) }}>{signedMoney(g.dayChange, hide)} {dc.word}</span>}
-                {g.ext?.session === 'post' && Math.abs(g.ext.change) > 0.005 && <span style={{ display: 'block', fontSize: 11, color: gainColor(g.ext.change) }}>{signedMoney(g.ext.change, hide)} after hours</span>}
+                {g.ext && g.ext.session !== 'pre' && Math.abs(g.ext.change) > 0.005 && <span style={{ display: 'block', fontSize: 11, color: gainColor(g.ext.change) }}>{signedMoney(g.ext.change, hide)} {g.ext.label.toLowerCase()}</span>}
               </>
             );
           })()}
@@ -1091,7 +1091,7 @@ function AccountPage({ g, hide, onBack, onAdd, onAssign, renderRow, onOpenSold, 
           {(() => {
             const dc = dayContext();
             const last = `${signedMoney(g.dayChange, hide)}${prevValue > 0 ? ` (${pct(g.dayChange / prevValue)})` : ''} ${dc.word}`;
-            if (!dc.pre) return <>{last}{g.ext?.session === 'post' && Math.abs(g.ext.change) > 0.005 && <span style={{ color: gainColor(g.ext.change) }}> · {signedMoney(g.ext.change, hide)}{g.ext.pct !== null ? ` (${pct(g.ext.pct)})` : ''} after hours</span>}</>;
+            if (!dc.pre) return <>{last}{g.ext && g.ext.session !== 'pre' && Math.abs(g.ext.change) > 0.005 && <span style={{ color: gainColor(g.ext.change) }}> · {signedMoney(g.ext.change, hide)}{g.ext.pct !== null ? ` (${pct(g.ext.pct)})` : ''} {g.ext.label.toLowerCase()}</span>}</>;
             return g.ext ? <>{signedMoney(g.ext.change, hide)}{g.ext.pct !== null ? ` (${pct(g.ext.pct)})` : ''} pre-market</> : <span style={{ color: T.muted }}>No pre-market moves yet</span>;
           })()}
         </div>
@@ -1197,11 +1197,13 @@ function WatchHome({ hook, items, onOpenList }) {
         const dc = dayContext();
         const day = avgOf(dayPct);
         const pre = avgOf(a => premarketMove(a));
-        const post = avgOf(a => { const e = extendedPrice(a); return e?.session === 'post' ? e.pct : null; });
+        // After hours or overnight (whichever is live), named after the session
+        const lateExt = c.items.map(a => extendedPrice(a)).find(e => e && e.session !== 'pre');
+        const post = avgOf(a => { const e = extendedPrice(a); return e && e.session !== 'pre' ? e.pct : null; });
         const lines = dc.pre
           ? [{ v: pre, label: 'pre-market', live: true }, { v: day, label: dc.word, live: false }]
           : post !== null
-            ? [{ v: post, label: 'after hours', live: true }, { v: day, label: dc.word, live: false }]
+            ? [{ v: post, label: (lateExt?.label || 'After hours').toLowerCase(), live: true }, { v: day, label: dc.word, live: false }]
             : [{ v: day, label: dc.word, live: true }, { v: pre, label: 'pre-market', live: false }];
         const shown = lines.filter(l => l.v !== null);
         return (

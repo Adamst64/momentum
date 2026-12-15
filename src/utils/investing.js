@@ -30,27 +30,40 @@ export const BENCHMARK = 'SPY'; // S&P 500 ETF; its price is saved with each dai
 // once that day's session opens, an after-hours one once the next session opens.
 // So this morning's pre-market price never shows as "Pre-market" after the close.
 // Null during the regular session and when older than 4 days.
+// Since Dec 6, 2026 US stocks also trade overnight (Nasdaq and NYSE Arca, 9 PM–4 AM ET,
+// Sunday night through Friday morning). Sessions by ET time: overnight 8 PM–4 AM,
+// pre-market 4:00–9:30, regular, after hours from the close to 8 PM.
+// t: { date, minutes } from easternDate
+export function sessionOf(t) {
+  const close = earlyClose(t.date) ? 13 * 60 : 16 * 60;
+  if (t.minutes >= 20 * 60 || t.minutes < 4 * 60) return 'overnight';
+  if (t.minutes < 9 * 60 + 30) return 'pre';
+  return t.minutes >= close ? 'post' : null;
+}
+export const SESSION_LABEL = { pre: 'Pre-market', post: 'After hours', overnight: 'Overnight' };
+
 export function extendedPrice(a, now = new Date()) {
   if (!a?.extPrice || !a.price || !a.extTime) return null;
   const at = new Date(a.extTime);
   if (now - at > 4 * 864e5 || at > now) return null;
   const OPEN = 9 * 60 + 30;
   const t = easternDate(at);
-  const close = earlyClose(t.date) ? 13 * 60 : 16 * 60;
-  const session = t.minutes < OPEN ? 'pre' : t.minutes >= close ? 'post' : null;
+  const session = sessionOf(t);
   if (!session) return null;
   const n = easternDate(now);
   // Pre-market: same day, before the open. After hours: no session has opened since that day.
   // Pre-market stays current past 9:30 until today's first regular price has come in,
   // so the move carries straight on into "today" instead of dropping to 0 for a moment
+  // After hours / overnight: until the next regular session opens (the last session
+  // then is the same as when the trade happened)
   const current = session === 'pre'
     ? n.date === t.date && (n.minutes < OPEN || (!!a.priceDate && a.priceDate < n.date))
-    : currentSession(now) === t.date;
+    : currentSession(now) === currentSession(at);
   if (!current) return null;
   return {
     price: a.extPrice,
     session,
-    label: session === 'pre' ? 'Pre-market' : 'After hours',
+    label: SESSION_LABEL[session],
     change: a.extPrice - a.price,
     pct: (a.extPrice - a.price) / a.price,
     time: a.extTime,
@@ -64,7 +77,7 @@ export function premarketMove(a, now = new Date()) {
   if (!price || !time || !a.price) return null;
   const OPEN = 9 * 60 + 30;
   const t = easternDate(new Date(time)), n = easternDate(now);
-  if (t.date !== n.date || t.minutes >= OPEN) return null;
+  if (t.date !== n.date || sessionOf(t) !== 'pre') return null; // not an overnight trade
   const base = n.minutes < OPEN ? a.price : movedToday(a) ? a.prevClose : a.price;
   return base ? (price - base) / base : null;
 }
@@ -231,7 +244,8 @@ export function dayContext(now = new Date()) {
   const session = currentSession(now);
   const word = session === et.date ? 'today'
     : new Date(session + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short' });
-  const pre = isMarketDay(et.date) && et.minutes < 9 * 60 + 30;
+  // Pre-market from 4:00 (before that it's still the overnight session after the last close)
+  const pre = isMarketDay(et.date) && et.minutes >= 4 * 60 && et.minutes < 9 * 60 + 30;
   return { word, pre };
 }
 

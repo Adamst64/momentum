@@ -19,11 +19,12 @@ export const NOTE_COLOR = '#FFD60A'; // your own marks on a chart
 // Intraday charts: pre-market, the regular session and after hours of each day
 // are separate stretches; scrubbing lights up the one under your finger
 const ET_HOUR = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: 'America/New_York' });
-// 'pre' | 'post' | null for a point (older points only say ext: true, so the hour decides)
+// 'pre' | 'post' | 'overnight' | null for a point (older points only say ext: true, so the hour decides)
 export function extSession(p) {
   if (!p?.ext) return null;
-  if (p.ext === 'pre' || p.ext === 'post') return p.ext;
-  return p.t && Number(ET_HOUR.format(new Date(p.t * 1000))) >= 12 ? 'post' : 'pre';
+  if (p.ext === 'pre' || p.ext === 'post' || p.ext === 'overnight') return p.ext;
+  const h = p.t ? Number(ET_HOUR.format(new Date(p.t * 1000))) : 12;
+  return h >= 20 || h < 4 ? 'overnight' : h >= 12 ? 'post' : 'pre';
 }
 
 export function ValueChart({ points, hide, onScrub, onRange, refs = [], markers = [], trades = [], selectedTrade = null, onTradeTap, emptyText, zeroSplit = false }) {
@@ -379,7 +380,7 @@ export function ValueChart({ points, hide, onScrub, onRange, refs = [], markers 
         {hover !== null && !range && (() => {
           // Date pill at the top of the crosshair, flipped to stay inside the chart
           const sx = sess[hover];
-          const label = `${hp.label || formatDateYear(hp.date)}${sx === 'pre' ? ' · Pre-market' : sx === 'post' ? ' · After hours' : ''}`;
+          const label = `${hp.label || formatDateYear(hp.date)}${sx === 'pre' ? ' · Pre-market' : sx === 'post' ? ' · After hours' : sx === 'overnight' ? ' · Overnight' : ''}`;
           const w = label.length * 5.2 + 10;
           const px = Math.min(Math.max(x(hover) - w / 2, 0), W - w);
           return (
